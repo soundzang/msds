@@ -14,8 +14,9 @@ export function setGeminiSettings({ key, model }) {
 }
 export const geminiConfigured = () => !!getGeminiSettings().key;
 
-async function call(body, timeoutMs) {
-  const { key, model } = getGeminiSettings();
+export async function call(body, timeoutMs, modelOverride) {
+  const { key, model: savedModel } = getGeminiSettings();
+  const model = modelOverride || savedModel;
   if (!key) throw new Error('Gemini API 키가 없습니다. 설정 화면에서 키를 입력해 주세요.');
   let res;
   try {
@@ -38,7 +39,7 @@ async function call(body, timeoutMs) {
   return res.json();
 }
 
-function textOf(json) {
+export function textOf(json) {
   const parts = json?.candidates?.[0]?.content?.parts || [];
   return parts.map((p) => p.text || '').join('');
 }

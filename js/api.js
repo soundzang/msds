@@ -5,6 +5,8 @@ import {
 } from './util.js';
 import { extractMeta, buildSearchText, rankLibrary } from './library.js';
 import { identifyReagent, geminiConfigured } from './gemini.js';
+import { extractDocText } from './docparse.js';
+import * as Prep from './prep.js';
 
 const MAX_IMAGES_PER_REAGENT = 8;
 const nowIso = () => new Date().toISOString();
@@ -33,7 +35,11 @@ export async function initApi() {
     }
     await db.setMeta('seed_sites_v1', true);
   }
+  await Prep.resetStuckSources().catch(() => {});
 }
+
+/** 준비물 자동 연결은 덤이다. 실패해도 시약 저장은 그대로 성공시킨다. */
+const autoLink = (id, opt) => Prep.linkReagent(id, opt).catch((e) => console.warn('[prep] 자동 연결 실패:', e.message));
 
 /* ------------------------------------------------------------------ */
 /* 시약 */
@@ -65,7 +71,7 @@ function blankReagent() {
 
 /** 목록용 요약(사진·파일·사용량)을 모아 붙인다. */
 async function listRows(filterFn) {
-  const [rs, imgs, files, usage] = await Promise.all([db.getAll('reagents'), db.getAll('images'), db.getAll('msds_files'), db.getAll('usage')]);
+  const [rs, imgs, files, usage, terms] = await Promise.all([db.getAll('reagents'), db.getAll('images'), db.getAll('msds_files'), db.getAll('usage'), Prep.termsByReagent()]);
   const firstImg = new Map(); const imgCount = new Map();
   for (const i of imgs) {
     imgCount.set(i.reagent_id, (imgCount.get(i.reagent_id) || 0) + 1);
@@ -88,6 +94,7 @@ async function listRows(filterFn) {
     image_count: imgCount.get(r.id) || 0,
     file_count: fileCount.get(r.id) || 0,
     file_id: lastFile.get(r.id) ?? null,
+    prep_terms: terms.get(r.id) ?? null,
   }));
 }
 
@@ -195,7 +202,7 @@ async function reagentDetail(id) {
       url: x.search_url ? x.search_url.replace('{q}', encodeURIComponent(v)) : `https://www.google.com/search?lr=lang_ko&q=${encodeURIComponent(`site:${x.host} MSDS ${v}`)}`,
     })),
   })).filter((x) => x.links.length);
-  return { reagent: r, images, files: filesOut, usage: usageOut, bottles, search_links };
+  return { reagent: r, images, files: filesOut, usage: usageOut, bottles, search_links, preps: await Prep.prepsOfReagent(id) };
 }
 
 async function createReagent(body) {
@@ -213,6 +220,7 @@ async function createReagent(body) {
     } else {
       await settleStatusAfterManualEdit(id);
     }
+    await autoLink(id);
   } else if (body?.import === true) {
     const cur = await db.get('reagents', id);
     await db.put('reagents', { ...cur, ocr_status: 'retake', ocr_note: cleanText(body.note, 300) || '라벨 정보를 읽지 못했습니다. 다시 촬영해 주세요.' });
@@ -233,6 +241,7 @@ async function updateReagent(id, body) {
   }
   await updateFields(id, f);
   await settleStatusAfterManualEdit(id);
+  await autoLink(id);
   return getReagent(id);
 }
 
@@ -244,6 +253,7 @@ async function deleteReagent(id) {
   for (const i of imgs) await db.del('images', i.id);
   for (const f of files) await db.del('msds_files', f.id);
   for (const u of usage) await db.del('usage', u.id);
+  await Prep.dropReagentLinks(id);
   await db.del('reagents', id);
   return { ok: true };
 }
@@ -277,6 +287,7 @@ async function addBottles(srcId, b = {}) {
       await db.add('msds_files', { reagent_id: nid, filename: f.filename, size: f.size, source: f.source, source_url: f.source_url, mime: f.mime, library_id: f.library_id, created_at: nowIso() });
     }
     created.push(nid);
+    await autoLink(nid);
   }
   return { ids: created, group_id: gid };
 }
@@ -351,7 +362,49 @@ async function analyze(id) {
   for (const [k, v] of Object.entries(result.fields)) if (v !== null) f[k] = v;
   const cur = await db.get('reagents', id);
   await db.put('reagents', { ...cur, ...f, ocr_status: result.ocr_status, ocr_note: result.ocr_note, updated_at: nowIso() });
+  await autoLink(id, { ai: true });
   return getReagent(id);
+}
+
+/* ------------------------------------------------------------------ */
+/* 같은 시약의 기존 사진 재사용 */
+/* ------------------------------------------------------------------ */
+async function sharedImages(id) {
+  const me = await mustReagent(id);
+  const lc = (v) => (v ? String(v).toLowerCase() : null);
+  const [rs, imgs] = await Promise.all([db.getAll('reagents'), db.getAll('images')]);
+  const same = new Map();
+  for (const r of rs) {
+    if (r.id === me.id) continue;
+    if ((me.cas && r.cas === me.cas) || (me.name_ko && lc(r.name_ko) === lc(me.name_ko)) || (me.name_en && lc(r.name_en) === lc(me.name_en))) same.set(r.id, r);
+  }
+  const list = imgs.filter((i) => same.has(i.reagent_id)).sort((a, b) => b.reagent_id - a.reagent_id || a.id - b.id).slice(0, 24);
+  return { images: list.map((i) => { const r = same.get(i.reagent_id); return { id: i.id, reagent_id: i.reagent_id, name_ko: r.name_ko, name_en: r.name_en, lot_no: r.lot_no, location: r.location, has_thumb: !!i.has_thumb }; }) };
+}
+
+async function copyImages(id, body) {
+  await mustReagent(id);
+  const ids = [...new Set((Array.isArray(body?.image_ids) ? body.image_ids : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0).slice(0, MAX_IMAGES_PER_REAGENT);
+  if (!ids.length) throw new HttpError(400, '가져올 사진을 선택해 주세요.');
+  const have = (await db.getByIndex('images', 'reagent_id', id)).length;
+  if (have + ids.length > MAX_IMAGES_PER_REAGENT) {
+    throw new HttpError(400, `시약 1병당 사진은 최대 ${MAX_IMAGES_PER_REAGENT}장입니다. 현재 ${have}장이라 ${Math.max(0, MAX_IMAGES_PER_REAGENT - have)}장까지 가져올 수 있습니다.`);
+  }
+  let copied = 0;
+  for (const src of ids) {
+    const m = await db.get('images', src);
+    if (!m || m.reagent_id === id) continue;
+    const full = await db.getBlob(`img:${src}`);
+    if (!full) continue;
+    const nid = await db.add('images', { reagent_id: id, mime: m.mime, size: m.size, has_thumb: false, created_at: nowIso() });
+    try {
+      await db.putBlob(`img:${nid}`, full);
+      const th = await db.getBlob(`thumb:${src}`);
+      if (th) { await db.putBlob(`thumb:${nid}`, th); await db.put('images', { ...(await db.get('images', nid)), has_thumb: true }); }
+      copied++;
+    } catch (e) { await db.del('images', nid); await db.delBlobs([`img:${nid}`, `thumb:${nid}`]); throw e; }
+  }
+  return { copied };
 }
 
 /* ------------------------------------------------------------------ */
@@ -608,6 +661,28 @@ export async function request(path, { method = 'GET', body, raw } = {}) {
     if (what === 'usage' && method === 'POST') return addUsage(id, body);
   }
   if ((g = m(/^\/api\/reagents\/(\d+)\/library\/(\d+)$/)) && method === 'POST') return linkLibrary(numId(g[1]), numId(g[2]));
+  if ((g = m(/^\/api\/reagents\/(\d+)\/shared-images$/)) && method === 'GET') return sharedImages(numId(g[1]));
+  if ((g = m(/^\/api\/reagents\/(\d+)\/images\/copy$/)) && method === 'POST') return copyImages(numId(g[1]), body);
+  if ((g = m(/^\/api\/reagents\/(\d+)\/prep$/)) && method === 'POST') { const id = numId(g[1]); await mustReagent(id); return Prep.addManual(id, numId(body?.item_id)); }
+  if ((g = m(/^\/api\/reagents\/(\d+)\/prep\/rematch$/)) && method === 'POST') {
+    const id = numId(g[1]); await mustReagent(id);
+    const made = await exclusive(`prep:${id}`, () => Prep.linkReagent(id, { ai: true }));
+    return { made };
+  }
+  if ((g = m(/^\/api\/reagents\/(\d+)\/prep\/(\d+)$/)) && method === 'DELETE') return Prep.removeLink(numId(g[1]), numId(g[2]));
+
+  if (p === '/api/prep/sources') {
+    if (method === 'GET') return Prep.listSources();
+    if (method === 'POST') return Prep.uploadSource(raw, q, extractDocText);
+  }
+  if ((g = m(/^\/api\/prep\/sources\/(\d+)$/)) && method === 'DELETE') return Prep.deleteSource(numId(g[1]));
+  if ((g = m(/^\/api\/prep\/sources\/(\d+)\/items$/)) && method === 'GET') return Prep.sourceItems(numId(g[1]));
+  if ((g = m(/^\/api\/prep\/items\/(\d+)$/))) {
+    if (method === 'PUT') return Prep.updateItem(numId(g[1]), body);
+    if (method === 'DELETE') return Prep.deleteItem(numId(g[1]));
+  }
+  if (p === '/api/prep/search' && method === 'GET') return Prep.searchItems(q.get('q'));
+  if (p === '/api/prep/relink' && method === 'POST') return Prep.startRelink();
   if ((g = m(/^\/api\/images\/(\d+)$/)) && method === 'DELETE') return deleteImage(numId(g[1]));
   if (m(/^\/api\/images\/(\d+)\/thumb$/) && method === 'PUT') return { ok: true };   // 미리보기는 사진을 올릴 때 이미 만들어 둔다
   if ((g = m(/^\/api\/msds-files\/(\d+)$/)) && method === 'DELETE') { await db.del('msds_files', numId(g[1])); return { ok: true }; }

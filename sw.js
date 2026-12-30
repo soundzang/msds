@@ -1,7 +1,7 @@
 // 서비스 워커: 화면 파일을 "항상 최신 먼저" 가져오고, 인터넷이 없을 때만 저장해 둔 것을 쓴다. (데이터는 건드리지 않음)
-const CACHE = 'msds-shell-v1';
+const CACHE = 'msds-shell-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './settings-view.js', './charts.js', './boot.js', './manifest.webmanifest', './icons/icon.svg',
-  './js/api.js', './js/backup.js', './js/db.js', './js/gemini.js', './js/library.js', './js/pdftext.js', './js/util.js', './js/zip.js'];
+  './js/api.js', './js/backup.js', './js/db.js', './js/docparse.js', './js/gemini.js', './js/library.js', './js/pdftext.js', './js/prep.js', './js/util.js', './js/zip.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: 'reload' })))))

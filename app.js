@@ -146,6 +146,7 @@ const ICONS = {
   ledger: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h8a1 1 0 0 1 1 1v10h-8a1 1 0 0 1-1-1v-10zM5.5 6h5M5.5 8.5h5"/></svg>',
   usage: '<svg viewBox="0 0 16 16"><rect x="3" y="2.5" width="10" height="11.5" rx="1.5"/><path d="M6 2.5V2h4v.5M5.8 7h4.4M5.8 9.5h4.4"/></svg>',
   library: '<svg viewBox="0 0 16 16"><path d="M3 2.5h2.5v11H3zM6.5 2.5H9v11H6.5zM10.2 3.4l2.3-.7 2.2 10-2.3.7z"/></svg>',
+  prep: '<svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/><path d="m11 11.5 1.2 1.2 2-2.4"/></svg>',
   sites: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></svg>',
   settings: '<svg viewBox="0 0 16 16"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7"/><circle cx="10.5" cy="11" r="1.7"/></svg>',
   google: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/></svg>',
@@ -158,7 +159,7 @@ const chartBox = (draw) => { const el = h('div', { class: 'chartbox' }); request
 
 function renderShell() {
   const { page, arg } = route();
-  const ITEMS = [['dashboard', 'dashboard', '대시보드', '대시보드'], ['upload', 'upload', '시약 등록', '등록'], ['import', 'import', '파일로 가져오기', '가져오기'], ['library', 'library', 'MSDS 도서관', '도서관'], ['ledger', 'ledger', '관리 대장', '대장'], ['usage', 'usage', '사용 기록', '사용'], ['sites', 'sites', '검색 참고사이트', '참고사이트'], ['settings', 'settings', '설정·백업', '설정']];
+  const ITEMS = [['dashboard', 'dashboard', '대시보드', '대시보드'], ['upload', 'upload', '시약 등록', '등록'], ['import', 'import', '파일로 가져오기', '가져오기'], ['library', 'library', 'MSDS 도서관', '도서관'], ['prep', 'prep', '준비물 (학년·학기)', '준비물'], ['ledger', 'ledger', '관리 대장', '대장'], ['usage', 'usage', '사용 기록', '사용'], ['sites', 'sites', '검색 참고사이트', '참고사이트'], ['settings', 'settings', '설정·백업', '설정']];
   const isOn = (p) => page === p || (p === 'dashboard' && page === 'reagent') || (p === 'ledger' && page === 'stock');
   const links = (long) => ITEMS.map(([p, ic, lg, sh]) => h('a', { href: `#/${p}`, class: isOn(p) ? 'active' : '' }, icon(ic), h('span', { text: long ? lg : sh })));
   const view = h('div', { class: 'wrap' });
@@ -174,6 +175,7 @@ function renderShell() {
   if (page === 'upload') viewUpload(view);
   else if (page === 'import') viewImport(view);
   else if (page === 'library') viewLibrary(view);
+  else if (page === 'prep') viewPrep(view);
   else if (page === 'ledger') viewLedger(view);
   else if (page === 'usage') viewUsage(view);
   else if (page === 'sites') viewSites(view);
@@ -340,12 +342,13 @@ async function viewDashboard(view) {
       drawCharts(a);
       if (!list.length) { listBox.replaceChildren(h('p', { class: 'muted', text: '해당하는 시약이 없습니다.' })); return; }
       listBox.replaceChildren(h('table', null,
-        h('thead', null, h('tr', null, h('th', { text: '사진' }), h('th', { text: '품명' }), h('th', { text: 'CAS' }), h('th', { text: '제조사' }), h('th', { class: 'num', text: '전체' }), h('th', { class: 'num', text: '남은 양' }), h('th', { text: '인식' }), h('th', { text: 'MSDS' }))),
+        h('thead', null, h('tr', null, h('th', { text: '사진' }), h('th', { text: '품명' }), h('th', { text: 'CAS' }), h('th', { text: '제조사' }), h('th', { text: '학년·학기' }), h('th', { class: 'num', text: '전체' }), h('th', { class: 'num', text: '남은 양' }), h('th', { text: '인식' }), h('th', { text: 'MSDS' }))),
         h('tbody', null, list.map((r) => h('tr', { class: 'click', onclick: () => { location.hash = `#/reagent/${r.id}`; } },
           h('td', null, r.thumb_id ? thumbImg(r) : h('div', { class: 'thumb' })),
           h('td', null, h('b', { text: nameOf(r) }), r.name_ko && r.name_en ? h('div', { class: 'muted small', text: r.name_en }) : null),
           h('td', { text: r.cas || '-' }),
           h('td', { text: r.manufacturer || '-' }),
+          h('td', null, termChips(r.prep_terms)),
           h('td', { class: 'num', text: r.capacity_value === null ? '-' : `${fmtNum(r.capacity_value)} ${r.capacity_unit}` }),
           remCell(r),
           h('td', null, badge(OCR, r.ocr_status)),
@@ -477,15 +480,17 @@ function bottleCard(b, idx, draw) {
     b.state === 'retake' ? alertBox('err', `사진을 다시 올려 주세요. ${b.msg || ''}`) : null,
     b.state === 'error' ? alertBox('err', b.msg) : null,
     b.note ? alertBox('warn', b.note) : null,
-    r && b.state === 'done' ? resultSummary(r) : null);
+    r && b.state === 'done' ? resultSummary(r, b.shared) : null);
 }
 
-function resultSummary(r) {
+function resultSummary(r, shared = 0) {
   return h('div', { class: 'alert ok' },
     h('div', null, h('b', { text: nameOf(r) }), r.cas ? ` · CAS ${r.cas}` : '', r.manufacturer ? ` · ${r.manufacturer}` : '',
       ' · 용량 ', r.capacity_value === null ? '미확인' : `${fmtNum(r.capacity_value)} ${r.capacity_unit}`, r.initial_remaining !== null && r.initial_remaining !== undefined ? ` · 현재 남은 양 ${fmtNum(r.initial_remaining)} ${r.capacity_unit || ''}` : ''),
     cleanNote(r.ocr_note) ? h('div', { class: 'small', text: cleanNote(r.ocr_note) }) : null,
     h('div', { style: 'margin-top:4px' }, 'MSDS: ', msdsCell(r)),
+    r.prep_terms ? h('div', { style: 'margin-top:4px' }, '학년·학기: ', termChips(r.prep_terms)) : null,
+    shared ? h('div', { class: 'small', style: 'margin-top:4px', text: `같은 시약으로 이미 등록된 사진이 ${shared}장 있습니다. 상세 화면의 "사진"에서 골라 함께 쓸 수 있습니다.` }) : null,
     h('div', { style: 'margin-top:6px' }, h('a', { href: `#/reagent/${r.id}`, text: '상세/수정 보기 →' })));
 }
 
@@ -505,6 +510,7 @@ async function processBottle(b, draw) {
       catch (e) { b.note = `남은 양은 저장하지 못했습니다(${e.message}). 상세 화면에서 입력해 주세요.`; }
     }
     b.result = r; b.state = 'done'; b.msg = '';
+    try { b.shared = (await api(`/api/reagents/${b.reagentId}/shared-images`)).images.length; } catch { b.shared = 0; }
   } catch (e) { b.state = 'error'; b.msg = e.message; }
   draw();
 }
@@ -634,7 +640,7 @@ async function viewReagent(view, id, mode = 'msds') {
   let data;
   try { data = await api(`/api/reagents/${id}`); }
   catch (e) { view.replaceChildren(alertBox('err', e.message), h('a', { href: '#/dashboard', text: '← 대시보드' })); return; }
-  const { reagent: r, images, files, usage, bottles = [], search_links = [] } = data;
+  const { reagent: r, images, files, usage, bottles = [], search_links = [], preps = [] } = data;
   const reload = () => render();
   const note = h('div');
   const say = (kind, text) => note.replaceChildren(alertBox(kind, text));
@@ -776,7 +782,7 @@ async function viewReagent(view, id, mode = 'msds') {
 
   const pct = r.capacity_value ? Math.max(0, Math.min(100, ((r.remaining ?? 0) / r.capacity_value) * 100)) : 0;
 
-  const SECS = stock ? [['bottle', '병'], ['use', '사용 기록']] : [['info', '정보'], ['msds', 'MSDS 자료'], ['photo', '사진'], ['lib', 'MSDS 찾기']];
+  const SECS = stock ? [['bottle', '병'], ['use', '사용 기록']] : [['info', '정보'], ['prep', '학년·학기'], ['msds', 'MSDS 자료'], ['photo', '사진'], ['lib', 'MSDS 찾기']];
   view.classList.add('detail'); view.dataset.sec = stock ? 'bottle' : 'info';
   const tile = (label, val, sub, bar) => h('div', { class: 'tile' }, h('div', { class: 'muted small', text: label }), h('div', { class: 'big', text: val }),
     sub ? h('div', { class: 'muted small', text: sub }) : null, bar !== null && bar !== undefined ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(bar)}%` })) : null);
@@ -793,6 +799,62 @@ async function viewReagent(view, id, mode = 'msds') {
         field('location', '보관 장소'),
         h('div', { class: 'span2' }, h('label', { text: '메모' }), F.memo)),
       h('div', { class: 'sect' }, saveBtn));
+
+  // --- 준비물(학년·학기): 자동 연결 결과 + 직접 추가/삭제 ---
+  const prepSearch = h('input', { type: 'search', placeholder: '준비물 이름으로 찾아서 직접 추가', maxlength: 60 });
+  const prepResults = h('div', { class: 'cands' });
+  let prepTimer;
+  prepSearch.addEventListener('input', () => {
+    clearTimeout(prepTimer);
+    prepTimer = setTimeout(async () => {
+      const qv = prepSearch.value.trim();
+      if (!qv) { prepResults.replaceChildren(); return; }
+      try {
+        const out = await api(`/api/prep/search?q=${encodeURIComponent(qv)}`);
+        const have = new Set(preps.map((x) => x.item_id));
+        prepResults.replaceChildren(out.items.length ? out.items.map((it) => h('div', { class: 'cand' },
+          h('div', { class: 'cand-main' }, h('b', { text: it.supply }), h('div', { class: 'muted small', text: `${termLabel(it.grade, it.semester)} · ${it.subject} ${it.publisher}${it.unit ? ` · ${it.unit}` : ''}` })),
+          h('div', { class: 'cand-act' }, have.has(it.id) ? h('span', { class: 'badge b-ok', text: '연결됨' })
+            : h('button', { class: 'small primary', text: '연결', onclick: async () => { try { await api(`/api/reagents/${id}/prep`, { method: 'POST', body: { item_id: it.id } }); reload(); } catch (e) { say('err', e.message); } } }))))
+          : h('p', { class: 'muted small', text: '찾지 못했습니다. "준비물" 메뉴에서 파일을 먼저 올려 주세요.' }));
+      } catch (e) { prepResults.replaceChildren(alertBox('err', e.message)); }
+    }, 300);
+  });
+  const prepGroups = new Map();
+  for (const x of preps) { const k = termLabel(x.grade, x.semester); if (!prepGroups.has(k)) prepGroups.set(k, []); prepGroups.get(k).push(x); }
+  const rematchBtn = h('button', { text: '다시 찾기 (AI)' });
+  rematchBtn.addEventListener('click', busy(rematchBtn, '찾는 중…', async () => { const o = await api(`/api/reagents/${id}/prep/rematch`, { method: 'POST' }); if (o.made) reload(); else { say('warn', '새로 연결된 준비물이 없습니다.'); rematchBtn.disabled = false; rematchBtn.textContent = '다시 찾기 (AI)'; } }));
+  const cPrep =
+    h('div', { class: 'card sec sec-prep' }, h('h3', { text: `학년·학기 (${prepGroups.size})` }),
+      h('p', { class: 'lede', text: '이 시약이 쓰이는 학년·학기입니다. 등록한 준비물 목록에서 자동으로 찾았으며, 틀리면 지우거나 직접 추가하세요.' }),
+      prepGroups.size ? [...prepGroups.entries()].map(([k, arr]) => h('div', { class: 'termgroup' }, h('h5', { text: k }),
+        arr.map((x) => h('div', { class: 'prepline' },
+          h('span', null, h('b', { text: x.supply }), h('span', { class: 'muted small', text: ` · ${x.subject} ${x.publisher}${x.unit ? ` · ${x.unit}` : ''}${x.origin === 'manual' ? ' · 직접 추가' : ''}` })),
+          h('button', { class: 'small danger', text: '×', title: '연결 해제', onclick: async () => { try { await api(`/api/reagents/${id}/prep/${x.item_id}`, { method: 'DELETE' }); reload(); } catch (e) { say('err', e.message); } } })))))
+        : h('p', { class: 'muted', text: '연결된 준비물이 없습니다. "준비물" 메뉴에서 교과서 준비물 파일을 올리면 자동으로 연결됩니다.' }),
+      h('div', { class: 'sect' }, h('div', { class: 'row' }, h('div', { style: 'flex:1;min-width:200px' }, prepSearch), rematchBtn), prepResults));
+
+  // --- 같은 시약의 기존 사진 가져오기 ---
+  const sharedBox = h('div');
+  (async () => {
+    try {
+      const out = await api(`/api/reagents/${id}/shared-images`);
+      if (!out.images.length) return;
+      const picked = new Set();
+      const room = Math.max(0, 8 - images.length);
+      const copyBtn = h('button', { class: 'primary', text: '선택한 사진 가져오기', disabled: true });
+      const refresh = () => { copyBtn.disabled = !picked.size || picked.size > room; copyBtn.textContent = picked.size ? `선택한 사진 ${picked.size}장 가져오기` : '선택한 사진 가져오기'; };
+      copyBtn.addEventListener('click', busy(copyBtn, '가져오는 중…', async () => { await api(`/api/reagents/${id}/images/copy`, { method: 'POST', body: { image_ids: [...picked] } }); reload(); }));
+      sharedBox.replaceChildren(h('div', { class: 'sect' }, h('h4', { text: `같은 시약의 기존 사진 (${out.images.length})` }),
+        h('p', { class: 'muted small', text: `이미 등록된 같은 시약(CAS·품명 일치)의 사진입니다. 고르면 이 시약에도 복사해 함께 씁니다. ${room ? `(${room}장까지 가져올 수 있음)` : '(사진이 가득 차서 먼저 삭제가 필요합니다)'}` }),
+        h('div', { class: 'gallery' }, out.images.map((im) => {
+          const cb = h('input', { type: 'checkbox', disabled: !room, onchange: () => { if (cb.checked) picked.add(im.id); else picked.delete(im.id); refresh(); } });
+          return h('label', { class: 'photo pick', title: `${[im.name_ko, im.name_en].filter(Boolean).join(' / ') || '시약'} #${im.reagent_id}${im.lot_no ? ` · Lot ${im.lot_no}` : ''}` },
+            setMedia(h('img', { alt: '같은 시약 사진', loading: 'lazy' }), 'thumb', im.id), cb);
+        })),
+        h('div', { style: 'margin-top:10px' }, copyBtn)));
+    } catch { /* 사진 재사용 목록을 못 받아도 화면 사용에는 지장 없음 */ }
+  })();
   const cPhoto =
     h('div', { class: 'card sec sec-photo' }, h('h3', { text: `사진 (${images.length})` }),
       h('p', { class: 'lede', text: '시약병 라벨 사진입니다. 인식이 틀렸다면 사진을 바꿔 다시 분석하세요.' }),
@@ -801,7 +863,8 @@ async function viewReagent(view, id, mode = 'msds') {
         h('button', { text: '×', title: '사진 삭제', onclick: async () => { if (!confirm('이 사진을 삭제할까요?')) return; try { await api(`/api/images/${im.id}`, { method: 'DELETE' }); reload(); } catch (e) { say('err', e.message); } } }))))
         : h('p', { class: 'muted', text: '사진이 없습니다.' }),
       h('div', { class: 'sect' }, h('label', { text: '새 사진으로 바꾸기 (기존 사진은 모두 교체됩니다)' }), reFile,
-        h('div', { class: 'row', style: 'margin-top:10px' }, reBtn, reanalyze)));
+        h('div', { class: 'row', style: 'margin-top:10px' }, reBtn, reanalyze)),
+      sharedBox);
   const cMsds =
     h('div', { class: 'card sec sec-msds' }, h('h3', { text: 'MSDS 자료' }),
       h('p', { class: 'lede', text: '업체 사이트에서 찾거나 파일을 올려 이 시약에 저장합니다.' }),
@@ -873,7 +936,160 @@ async function viewReagent(view, id, mode = 'msds') {
 
     stock
       ? h('div', { class: 'dgrid' }, h('div', { class: 'dcol' }, cBottle), h('div', { class: 'dcol' }, cUse))
-      : [h('div', { class: 'dgrid' }, cInfo, cMsds), h('div', { class: 'dgrid' }, cPhoto, cLib)]);
+      : [h('div', { class: 'dgrid' }, cInfo, cMsds), h('div', { class: 'dgrid' }, cPrep, cPhoto), h('div', { class: 'dgrid' }, cLib)]);
+}
+
+/* ============================ 준비물 (학년·학기) ============================ */
+const termLabel = (g, s) => (g ? `${g}학년${s ? ` ${s}학기` : ''}` : s ? `${s}학기` : '학년 미정');
+function termChips(terms) {
+  if (!terms) return h('span', { class: 'muted', text: '-' });
+  return h('span', { class: 'chips' }, terms.split(',').map((t) => { const [g, s] = t.split('-'); return h('span', { class: 'chip', text: termLabel(g === '?' ? null : g, s === '?' ? null : s) }); }));
+}
+
+async function viewPrep(view) {
+  const msg = h('div');
+  const listBox = h('div');
+  const subject = h('input', { value: '과학', maxlength: 40, list: 'prep-subjects', placeholder: '예: 과학' });
+  const publisher = h('input', { maxlength: 40, placeholder: '예: 천재교육, 김영사' });
+  const gradeSel = h('select', null, [['', '파일에 적힌 대로'], ['3', '3학년'], ['4', '4학년'], ['5', '5학년'], ['6', '6학년']].map(([v, t]) => h('option', { value: v, text: t })));
+  const semSel = h('select', null, [['', '파일에 적힌 대로'], ['1', '1학기'], ['2', '2학기']].map(([v, t]) => h('option', { value: v, text: t })));
+  const file = h('input', { type: 'file', accept: '.hwpx,.xlsx' });
+  const upBtn = h('button', { class: 'primary', text: '올려서 정리하기' });
+  const relinkBtn = h('button', { text: '등록된 시약에 다시 연결' });
+  const relinkNote = h('span', { class: 'muted small' });
+  let timer = null;
+  let openId = null;
+  const alive = () => location.hash.startsWith('#/prep');
+  const stopTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
+
+  upBtn.addEventListener('click', async () => {
+    msg.replaceChildren();
+    const f = file.files[0];
+    if (!f) return msg.replaceChildren(alertBox('warn', 'hwpx 또는 xlsx 파일을 선택하세요.'));
+    if (!subject.value.trim() || !publisher.value.trim()) return msg.replaceChildren(alertBox('warn', '과목과 출판사를 입력하세요.'));
+    if (f.size > 12 * 1024 * 1024) return msg.replaceChildren(alertBox('err', '파일은 12MB 이하여야 합니다.'));
+    upBtn.disabled = true; upBtn.textContent = '올리는 중…';
+    try {
+      const q = new URLSearchParams({ subject: subject.value.trim(), publisher: publisher.value.trim(), filename: f.name, grade: gradeSel.value, semester: semSel.value });
+      await api(`/api/prep/sources?${q}`, { method: 'POST', raw: f });
+      file.value = '';
+      msg.replaceChildren(alertBox('ok', 'AI가 준비물을 정리하고 있습니다. 파일 길이에 따라 몇 분 걸릴 수 있으며, 다른 화면으로 옮겨 가도 계속되지만, 이 앱(브라우저 탭)을 닫으면 중단됩니다.'));
+      await load();
+    } catch (e) { msg.replaceChildren(alertBox('err', e.message)); }
+    upBtn.disabled = false; upBtn.textContent = '올려서 정리하기';
+  });
+  relinkBtn.addEventListener('click', async () => {
+    try { await api('/api/prep/relink', { method: 'POST' }); await load(); } catch (e) { msg.replaceChildren(alertBox('err', e.message)); }
+  });
+
+  view.append(
+    h('div', { class: 'pagehead' }, h('div', null, h('h2', { text: '준비물 (학년·학기)' }), h('div', { class: 'sub', text: '학교가 쓰는 교과서(과목+출판사)별 준비물을 학년·학기로 정리하고, 시약과 자동으로 연결합니다.' }))),
+    h('datalist', { id: 'prep-subjects' }, ['과학', '미술', '실과', '사회', '수학', '국어'].map((v) => h('option', { value: v }))),
+    h('div', { class: 'card' },
+      h('h3', { text: '준비물 파일 올리기' }),
+      h('p', { class: 'lede', text: 'NEIS 진도표, 교과서 준비물 목록 같은 hwpx · xlsx 파일을 올리면 AI가 학년·학기별 준비물로 정리합니다. 출판사가 다르면 준비물도 다르므로 과목과 출판사를 꼭 적어 주세요. 같은 묶음(과목+출판사)에 파일을 여러 개 올려도 됩니다.' }),
+      h('div', { class: 'grid g4' },
+        h('div', null, h('label', { text: '과목' }), subject), h('div', null, h('label', { text: '출판사' }), publisher),
+        h('div', null, h('label', { text: '학년 (파일에 없을 때만)' }), gradeSel), h('div', null, h('label', { text: '학기 (파일에 없을 때만)' }), semSel)),
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('div', { style: 'flex:1;min-width:220px' }, file), upBtn),
+      h('p', { class: 'muted small', style: 'margin-top:8px', text: '예전 한글 파일(.hwp)은 한글에서 "다른 이름으로 저장 → HWPX"로, 엑셀 .xls 는 .xlsx 로 저장해서 올려 주세요. 학생 개인정보가 들어 있는 파일은 올리지 마세요. AI 정리에는 설정 화면에 넣은 내 Gemini 키가 쓰이며, 파일 속 글자가 구글 AI 서버로 전송됩니다. (학년·학기·준비물·시약 이름 열이 이미 있는 표 파일은 AI 없이 바로 읽습니다.)' }),
+      msg),
+    h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('h3', { style: 'margin:0', text: '정리된 준비물' }), h('span', { class: 'spacer' }), relinkNote, relinkBtn),
+      h('p', { class: 'muted small', text: '시약을 등록·수정하면 자동으로 연결됩니다. 이미 등록한 시약에는 "등록된 시약에 다시 연결"을 눌러 적용하세요.' }),
+      listBox));
+
+  async function load() {
+    stopTimer();
+    let out;
+    try { out = await api('/api/prep/sources'); } catch (e) { listBox.replaceChildren(alertBox('err', e.message)); return; }
+    const working = out.sources.some((x) => x.status === 'working') || out.relink?.state === 'working';
+    relinkBtn.disabled = out.relink?.state === 'working';
+    relinkNote.textContent = out.relink ? out.relink.text : '';
+    if (!out.sources.length) listBox.replaceChildren(emptyNote('아직 올린 준비물 파일이 없습니다.'));
+    else {
+      const bundles = new Map();
+      for (const x of out.sources) { const k = `${x.subject} · ${x.publisher}`; if (!bundles.has(k)) bundles.set(k, []); bundles.get(k).push(x); }
+      listBox.replaceChildren(...[...bundles.entries()].map(([k, arr]) => h('div', { class: 'bundle' },
+        h('h4', { text: k }),
+        arr.map((x) => h('div', { class: 'srcrow' },
+          h('div', { class: 'row' },
+            h('b', { class: 'ellip', title: x.filename, text: x.filename }),
+            x.status === 'working' ? h('span', { class: 'badge b-info' }, h('span', { class: 'spin' }), x.progress || '정리 중') : null,
+            x.status === 'ok' ? h('span', { class: 'badge b-ok', text: `준비물 ${x.item_count}개 · 시약 ${x.reagent_count}종 연결` }) : null,
+            x.status === 'ok' && x.missing_count ? h('span', { class: 'badge b-warn', text: `시약 미등록 ${x.missing_count}개` }) : null,
+            x.status === 'error' ? h('span', { class: 'badge b-bad', text: '오류' }) : null,
+            h('span', { class: 'spacer' }),
+            x.status === 'ok' ? h('button', { class: 'small', text: openId === x.id ? '접기' : '내용 보기', onclick: () => { openId = openId === x.id ? null : x.id; load(); } }) : null,
+            x.status !== 'working' ? h('button', { class: 'small danger', text: '삭제', onclick: async () => { if (!confirm('이 파일에서 정리한 준비물과 시약 연결을 모두 지웁니다. 계속할까요?')) return; try { await api(`/api/prep/sources/${x.id}`, { method: 'DELETE' }); if (openId === x.id) openId = null; load(); } catch (e) { msg.replaceChildren(alertBox('err', e.message)); } } }) : null),
+          x.note ? h('div', { class: `small ${x.status === 'error' ? 'errtext' : 'muted'}`, text: x.note }) : null,
+          openId === x.id ? prepItems(x.id, load) : null)))));
+    }
+    if (working && alive()) timer = setTimeout(() => { if (alive()) load(); }, 3000);
+  }
+  window.addEventListener('hashchange', stopTimer, { once: true });
+  load();
+}
+
+function prepItems(sourceId, reload) {
+  const box = h('div', { class: 'prepitems' }, h('span', { class: 'muted small', text: '불러오는 중…' }));
+  const bar = h('div', { class: 'seg2' });
+  let items = [];
+  let mode = 'all';
+  const kind = (i) => (i.reagents.length ? 'linked' : i.chem_name ? 'missing' : 'plain');
+  const MODES = [['all', '전체'], ['linked', '시약 등록됨'], ['missing', '시약인데 미등록'], ['plain', '시약 아님(기구·물품)']];
+  const drawBar = () => bar.replaceChildren(...MODES.map(([k, label]) => {
+    const n = k === 'all' ? items.length : items.filter((i) => kind(i) === k).length;
+    return h('button', { class: `small ${mode === k ? 'primary' : ''}`, text: `${label} ${n}`, onclick: () => { mode = k; draw(); } });
+  }));
+  const drawMissing = (list) => {
+    // 같은 시약이 여러 단원에 나오므로 시약 이름으로 묶어서 보여 준다
+    const by = new Map();
+    for (const it of list) {
+      const k = it.chem_name; if (!by.has(k)) by.set(k, { name: k, terms: new Set(), supplies: new Set() });
+      by.get(k).terms.add(`${it.grade ?? '?'}-${it.semester ?? '?'}`); by.get(k).supplies.add(it.supply);
+    }
+    const rows = [...by.values()].sort((x, y) => x.name.localeCompare(y.name, 'ko'));
+    if (!rows.length) { box.replaceChildren(h('p', { class: 'muted small', text: '미등록 시약이 없습니다. 준비물에 나온 시약이 모두 등록되어 있습니다.' })); return; }
+    box.replaceChildren(
+      h('p', { class: 'muted small', text: `준비물에는 있지만 아직 등록된 시약과 연결되지 않은 ${rows.length}종입니다. 이미 등록했는데 여기 나온다면 시약 이름이 달라서이니, 시약 화면의 "학년·학기"에서 직접 연결하거나 "등록된 시약에 다시 연결"을 눌러 보세요.` }),
+      h('div', { class: 'table-wrap' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', { text: '시약 이름' }), h('th', { text: '쓰이는 학년·학기' }), h('th', { text: '준비물에 적힌 이름' }))),
+        h('tbody', null, rows.map((r) => h('tr', null,
+          h('td', null, h('b', { text: r.name })),
+          h('td', null, termChips([...r.terms].sort().join(','))),
+          h('td', { class: 'muted small', text: [...r.supplies].slice(0, 4).join(' · ') + (r.supplies.size > 4 ? ` 외 ${r.supplies.size - 4}` : '') })))))));
+  };
+  const draw = () => {
+    drawBar();
+    const list = mode === 'all' ? items : items.filter((i) => kind(i) === mode);
+    if (mode === 'missing') return drawMissing(list);
+    if (!list.length) { box.replaceChildren(h('p', { class: 'muted small', text: '해당하는 준비물이 없습니다.' })); return; }
+    const groups = new Map();
+    for (const it of list) { const k = termLabel(it.grade, it.semester); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    box.replaceChildren(...[...groups.entries()].map(([k, arr]) => h('div', { class: 'termgroup' },
+      h('h5', { text: `${k} (${arr.length})` }),
+      h('div', { class: 'table-wrap' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', { text: '단원' }), h('th', { text: '준비물' }), h('th', { text: '시약 이름' }), h('th', { text: '연결된 시약' }), h('th', null))),
+        h('tbody', null, arr.map((it) => h('tr', null,
+          h('td', { text: it.unit || '-' }), h('td', { text: it.supply }), h('td', { text: it.chem_name || '-' }),
+          h('td', null, it.reagents.length ? it.reagents.map((r) => h('a', { class: 'chip link', href: `#/reagent/${r.id}`, text: r.name })) : (it.chem_name ? h('span', { class: 'badge b-warn', text: '미등록' }) : h('span', { class: 'muted', text: '-' }))),
+          h('td', { class: 'nowrap' },
+            h('button', { class: 'small', text: '수정', onclick: () => editItem(it) }), ' ',
+            h('button', { class: 'small danger', text: '삭제', onclick: async () => { if (!confirm(`"${it.supply}" 을(를) 목록에서 지울까요?`)) return; try { await api(`/api/prep/items/${it.id}`, { method: 'DELETE' }); await fetchItems(); } catch (e) { alert(e.message); } } }))))))))));
+  };
+  const editItem = async (it) => {
+    const grade = prompt('학년 (3~6, 비우면 미정)', it.grade ?? ''); if (grade === null) return;
+    const semester = prompt('학기 (1 또는 2, 비우면 미정)', it.semester ?? ''); if (semester === null) return;
+    const supply = prompt('준비물 이름', it.supply); if (supply === null) return;
+    const chem_name = prompt('시약 이름 (시약이 아니면 비워 두세요)', it.chem_name ?? ''); if (chem_name === null) return;
+    try { await api(`/api/prep/items/${it.id}`, { method: 'PUT', body: { grade: grade.trim(), semester: semester.trim(), supply, chem_name } }); await fetchItems(); } catch (e) { alert(e.message); }
+  };
+  async function fetchItems() {
+    try { items = (await api(`/api/prep/sources/${sourceId}/items`)).items; draw(); } catch (e) { box.replaceChildren(alertBox('err', e.message)); }
+  }
+  fetchItems();
+  return h('div', null, bar, box);
 }
 
 /* ============================ MSDS 도서관 ============================ */

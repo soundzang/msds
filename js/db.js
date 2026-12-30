@@ -1,7 +1,7 @@
 // IndexedDB 저장소. 표(메타 정보)와 큰 파일(blobs)을 따로 두어, 목록을 읽을 때 사진·PDF 를 건드리지 않는다.
 const NAME = 'msds-local';
-const VERSION = 1;
-export const TABLES = ['reagents', 'images', 'msds_files', 'library', 'usage', 'sites'];
+const VERSION = 2;
+export const TABLES = ['reagents', 'images', 'msds_files', 'library', 'usage', 'sites', 'prep_sources', 'prep_items', 'reagent_prep', 'reagent_prep_block'];
 
 let dbp = null;
 export function openDb() {
@@ -11,6 +11,7 @@ export function openDb() {
     req.onupgradeneeded = () => {
       const db = req.result;
       const mk = (name, idx = []) => {
+        if (db.objectStoreNames.contains(name)) return;   // 버전 업그레이드: 이미 있는 저장소는 그대로 둔다
         const s = db.createObjectStore(name, { keyPath: 'id', autoIncrement: true });
         for (const [n, path, opt] of idx) s.createIndex(n, path, opt);
       };
@@ -20,8 +21,13 @@ export function openDb() {
       mk('library', [['sha256', 'sha256', { unique: true }]]);
       mk('usage', [['reagent_id', 'reagent_id']]);
       mk('sites', [['url', 'url', { unique: true }]]);
-      db.createObjectStore('blobs');            // key: 'img:12' | 'thumb:12' | 'lib:5'
-      db.createObjectStore('meta');             // key: 문자열
+      // 준비물(학년·학기) — 버전 2 에서 추가
+      mk('prep_sources');
+      mk('prep_items', [['source_id', 'source_id']]);
+      mk('reagent_prep', [['reagent_id', 'reagent_id'], ['item_id', 'item_id']]);
+      mk('reagent_prep_block', [['reagent_id', 'reagent_id']]);
+      if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');   // key: 'img:12' | 'thumb:12' | 'lib:5'
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');     // key: 문자열
     };
     req.onsuccess = () => {
       const db = req.result;

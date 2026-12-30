@@ -169,6 +169,7 @@ td a { word-break: break-all; }
 .dgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--gap); align-items: start; }
 .dcol { min-width: 0; }
 .dgrid > .sec-use { grid-column: 1 / -1; }
+.dgrid > .sec-lib:only-child { grid-column: 1 / -1; }
 .seg { display: none; }
 .detail h2 { font-size: var(--fs-title); }
 .ugrid { display: grid; grid-template-columns: 150px minmax(0, 2fr) 100px 130px minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -202,7 +203,7 @@ td a { word-break: break-all; }
   .dgrid { display: block; } .dcol { display: contents; }
   .detail .sec { display: none; }
   .detail[data-sec=info] .sec-info, .detail[data-sec=msds] .sec-msds, .detail[data-sec=bottle] .sec-bottle,
-  .detail[data-sec=use] .sec-use, .detail[data-sec=photo] .sec-photo, .detail[data-sec=lib] .sec-lib { display: block; }
+  .detail[data-sec=use] .sec-use, .detail[data-sec=photo] .sec-photo, .detail[data-sec=lib] .sec-lib, .detail[data-sec=prep] .sec-prep { display: block; }
   .gallery .photo img { width: 104px; height: 104px; }
   .kv { grid-template-columns: 90px 1fr; }
   button, .btn, input, select { min-height: 40px; } button.small, .btn.small { min-height: 32px; }
@@ -269,3 +270,23 @@ ul.plain { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 .filelist { margin-bottom: 0; }
 .gallery { margin: 0; }
 @media (max-width: 899px) { .sl { grid-template-columns: 1fr; padding: 8px 0; } .sect { margin-top: 16px; padding-top: 16px; } }
+
+/* ---------- 준비물 (학년·학기) ---------- */
+.chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #eaf1f8; color: #25496b; font-size: 12px; line-height: 20px; white-space: nowrap; }
+a.chip.link { text-decoration: none; margin: 0 4px 4px 0; }
+a.chip.link:hover { background: #d8e6f3; }
+.bundle { margin-top: 14px; }
+.bundle h4 { margin: 0 0 6px; }
+.srcrow { padding: 10px 0; border-top: 1px solid var(--line, #e3e8ee); }
+.srcrow .ellip { max-width: 100%; }
+.errtext { color: #b3261e; }
+.termgroup { margin-top: 12px; }
+.termgroup h5 { margin: 0 0 6px; font-size: 14px; }
+.prepline { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line, #e3e8ee); }
+label.check { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0; font-weight: 400; }
+label.check input { width: auto; min-height: 0; }
+.gallery .photo.pick { cursor: pointer; position: relative; display: inline-block; }
+.gallery .photo.pick input { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; min-height: 0; }
+
+.seg2 { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
